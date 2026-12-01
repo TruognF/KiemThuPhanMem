@@ -200,9 +200,9 @@ Phạm vi kiểm thử bao gồm toàn bộ \textbf{16 nhóm chức năng nghi�
 \textbf{Backend} & .NET 9 Web API; thư viện chính: \texttt{FluentValidation 9.0.0}, \texttt{JwtBearer 9.0.0}, \texttt{Entity Framework Core Design 9.0.0}, \texttt{Swashbuckle 6.4.6} \\ \hline
 \textbf{Frontend} & \texttt{React 19.2.5}, \texttt{Vite 8.0.8}, \texttt{react-router-dom 7.14.1}, \texttt{@microsoft/signalr 8.0.17} \\ \hline
 \textbf{Cơ sở dữ liệu} & MySQL, Entity Framework Core \\ \hline
-\textbf{Trình duyệt kiểm thử} & Google Chrome, Microsoft Edge (phiên bản ổn định mới nhất) \\ \hline
-\textbf{Công cụ kiểm thử API} & Swagger UI (\texttt{Swashbuckle}), Postman / HTTP Client \\ \hline
-\textbf{Công cụ quản lý \& phân tích} & Bộ khung Unit Test (.NET), công cụ đo độ phủ mã nguồn, bảng tính theo dõi Test Case \& Defect Report \\ \hline
+\textbf{Trình duyệt \& UI tự động} & Google Chrome, Microsoft Edge; \textbf{Selenium IDE v4.1.0-beta.3} (\texttt{InteractHub\_Auth.side}) \\ \hline
+\textbf{Công cụ kiểm thử API} & Swagger UI (\texttt{Swashbuckle}), \textbf{Postman} (\texttt{InteractHub API} Collection \& \texttt{pm.test} scripts) \\ \hline
+\textbf{Kiểm thử đơn vị \& quản lý} & \textbf{xUnit.net}, \textbf{Moq}, \textbf{EF Core InMemory Database} (.NET 9), công cụ đo độ phủ mã nguồn, bảng tính theo dõi Test Case \& Defect Report \\ \hline
 \end{tabularx}
 \end{table}
 
@@ -277,6 +277,13 @@ Nhằm đảm bảo tất cả \textbf{16 nhóm chức năng (\texttt{B1}--\text
 3 & Kiểm thử mức độ bao phủ (White-box Coverage) & \textbf{B4, B8} & Đo lường Statement, Branch, Condition và Path Coverage trên \texttt{PostsController.Create} và \texttt{SendPersonalMessageAsync}: \texttt{B4} đạt 100\% cả 4 tiêu chí; \texttt{B8} đạt 100\% Statement, Branch (4 nút \texttt{if}) và Path Coverage trên 5 đường cơ bản đã xác định, Condition Coverage chưa đạt 100\%. \\ \hline
 \end{tabularx}
 \end{table}
+
+Bên cạnh 3 kỹ thuật thiết kế hộp trắng cốt lõi trên, nhóm triển khai bổ sung kiểm thử tự động và kiểm thử mức đơn vị bằng công cụ chuyên dụng tại Mục 4.4--4.6 cho các yêu cầu hệ thống trọng tâm:
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Postman (Kiểm thử API):} Chức năng \textbf{B5 -- Thích bài viết} (\texttt{LikesController}).
+    \item[\textbf{--}] \textbf{Selenium IDE (Kiểm thử giao diện Web tự động):} Chức năng \textbf{B1 -- Đăng nhập người dùng} (\texttt{Login Suite}).
+    \item[\textbf{--}] \textbf{xUnit.net (Kiểm thử mức đơn vị -- Unit Testing):} Chức năng \textbf{B16 -- Thông báo} (\texttt{NotificationsController} \& \texttt{NotificationService}).
+\end{itemize}
 
 \pagebreak
 \section{CHƯƠNG 2: ĐẶC TẢ YÊU CẦU KIỂM THỬ \& MA TRẬN TRUY XUẤT}
@@ -5014,6 +5021,770 @@ COV-MSG-05 & $P_5$ & $B_1^-, B_2^-, B_3^-, B_4^+$ & $B_4^+$ & 8 / 8 & \textbf{10
 \end{longtable}
 \endgroup
 
+% ----------------------------------------------------------
+% 4.4 API Testing with Postman (B5 - Likes)
+% ----------------------------------------------------------
+\subsection{Kiểm thử API tự động với Postman}
+
+\subsubsection{Chức năng B5 -- Thích bài viết (\texttt{LikesController})}
+
+\noindent\textbf{a. Mô tả nghiệp vụ \& Yêu cầu hệ thống cần kiểm thử}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã BRD:} B5 (\texttt{T82}--\texttt{T86})
+    \item[\textbf{--}] \textbf{Đối tượng kiểm thử:} \texttt{InteractHub.API.Controllers.LikesController} (\texttt{/api/Likes}).
+    \item[\textbf{--}] \textbf{Tóm tắt Requirement từ tài liệu hệ thống:}
+    \begin{itemize}[leftmargin=0.8cm, label=$\bullet$, noitemsep]
+        \item Truy vấn tổng số lượt thích và danh sách người dùng đã thích trên mỗi bài viết (\texttt{T82}).
+        \item Người dùng đã đăng nhập bấm thích bài viết sẽ tạo bản ghi mới, tăng tổng số lượt thích thêm 1, đồng bộ thời gian thực qua SignalR (\texttt{PostLiked}) và gửi thông báo cho tác giả nếu không phải tự thích bài của mình (\texttt{T83, T85, T86}).
+        \item Người dùng bấm lại để bỏ thích sẽ xóa bản ghi chính chủ, giảm số lượt thích đi 1 và đồng bộ sự kiện \texttt{PostUnliked} (\texttt{T84, T85}).
+        \item Bắt buộc xác thực JWT Bearer Token (\texttt{[Authorize]}); người dùng không được xóa lượt thích của tài khoản khác.
+    \end{itemize}
+\end{itemize}
+
+\noindent\textbf{b. Cấu hình môi trường Postman}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Collection \& Environment:} Sử dụng thư mục \texttt{api/Likes} trong \texttt{InteractHub API} Collection kèm môi trường \texttt{Interacthub Environment} gồm 2 biến: \texttt{\{\{baseUrl\}\}} (\texttt{http://localhost:5142}) và \texttt{\{\{bearerToken\}\}} (JWT Token nhận sau khi đăng nhập).
+    \item[\textbf{--}] \textbf{Kịch bản kiểm tra tự động (\texttt{Post-response Script}):} Mỗi Request đều gắn script \texttt{pm.test(...)} tại tab \texttt{Scripts ->\allowbreak Post-response} để kiểm chứng HTTP Status Code, thời gian phản hồi (\texttt{< 500ms}) và payload \texttt{ApiResponse} (API giữ PascalCase nên dùng \texttt{Success}, \texttt{Data}, \texttt{Message}).
+\end{itemize}
+
+\noindent\textbf{c. Chi tiết các ca kiểm thử API: \texttt{LikesController} (5 test case)}
+
+\medskip
+\noindent\textbf{PM\_LIKE\_01: Lấy số lượt thích và danh sách Like của bài viết}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T82}
+    \item[\textbf{--}] \textbf{Endpoint \& Phương thức:} \texttt{GET \{\{baseUrl\}\}/api/Likes/post/10/count} (kèm Header \texttt{Authorization: Bearer \{\{bearerToken\}\}})
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 200 OK; thuộc tính \texttt{Success = true} và \texttt{Data.count >= 0}.
+\end{itemize}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+pm.test("Status code is 200 OK", function () {
+    pm.response.to.have.status(200);
+});
+
+pm.test("Like count is retrieved with non-negative value", function () {
+    const jsonData = pm.response.json();
+    pm.expect(jsonData).to.have.property("Success", true);
+    pm.expect(jsonData.Data.count).to.be.at.least(0);
+});
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{pm.response.to.have.status(200);}: Xác nhận API trả về mã HTTP 200 OK.
+    \item[\textbf{--}] \texttt{pm.expect(jsonData.Data.count).to.be.at.least(0);}: Kiểm tra trường tổng số lượt thích hợp lệ ($\ge 0$).
+\end{itemize}
+
+\medskip
+\noindent\textbf{PM\_LIKE\_02: Thích bài viết hợp lệ khi đã đăng nhập}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T83, T85, T86}
+    \item[\textbf{--}] \textbf{Endpoint \& Body:} \texttt{POST \{\{baseUrl\}\}/api/Likes} \,|\, Body JSON: \texttt{\{"PostId": 10\}} \,|\, Bearer Token của \texttt{user1}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 201 Created; trả về DTO có \texttt{PostId = 10}, \texttt{UserId} khác rỗng; tổng \texttt{count} tăng 1 và phát sự kiện \texttt{PostLiked}.
+\end{itemize}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+pm.test("Status code is 201 Created", function () {
+    pm.response.to.have.status(201);
+});
+
+pm.test("Created like DTO matches PostId", function () {
+    const jsonData = pm.response.json();
+    pm.expect(jsonData).to.have.property("Success", true);
+    pm.expect(jsonData.Data.PostId).to.eql(10);
+    pm.expect(jsonData.Data.UserId).to.be.a("string").and.not.empty;
+});
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{pm.response.to.have.status(201);}: Xác nhận bản ghi Like được tạo mới thành công.
+    \item[\textbf{--}] \texttt{pm.expect(jsonData.Data.PostId).to.eql(10);}: Xác thực đúng bài viết được thích kèm thông tin \texttt{UserId}.
+\end{itemize}
+
+\medskip
+\noindent\textbf{PM\_LIKE\_03: Bỏ thích bài viết chính chủ}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T84, T85}
+    \item[\textbf{--}] \textbf{Endpoint \& Phương thức:} \texttt{DELETE \{\{baseUrl\}\}/api/Likes/post/10/user/\{\{userId\}\}} \,|\, Bearer Token của \texttt{user1}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 200 OK; thông báo \texttt{``Like deleted successfully''}, giảm \texttt{count} đi 1 và phát \texttt{PostUnliked}.
+\end{itemize}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+pm.test("Status code is 200 OK", function () {
+    pm.response.to.have.status(200);
+});
+
+pm.test("Unlike confirmation message is returned", function () {
+    const jsonData = pm.response.json();
+    pm.expect(jsonData).to.have.property("Success", true);
+    pm.expect(jsonData.Message).to.eql("Like deleted successfully");
+});
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{pm.expect(jsonData.Message).\allowbreak to.eql("Like deleted successfully");}: Xác nhận xóa thành công bản ghi lượt thích của chính chủ.
+\end{itemize}
+
+\medskip
+\noindent\textbf{PM\_LIKE\_04: Chặn thích bài viết khi chưa đăng nhập}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T83} (Yêu cầu xác thực \texttt{[Authorize]})
+    \item[\textbf{--}] \textbf{Endpoint \& Header:} \texttt{POST \{\{baseUrl\}\}/api/Likes} \,|\, Body: \texttt{\{"PostId": 10\}} \,|\, Không gắn Header \texttt{Authorization}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 401 Unauthorized; thời gian phản hồi $< 500\text{ms}$.
+\end{itemize}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+pm.test("Unauthorized request is blocked with 401", function () {
+    pm.response.to.have.status(401);
+});
+
+pm.test("Response time is less than 500ms", function () {
+    pm.expect(pm.response.responseTime).to.be.below(500);
+});
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{pm.response.to.have.status(401);}: Bắt buộc chặn người dùng chưa có JWT Bearer Token hợp lệ.
+\end{itemize}
+
+\medskip
+\noindent\textbf{PM\_LIKE\_05: Chặn xóa lượt thích của người dùng khác}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T84} (Kiểm tra quyền sở hữu)
+    \item[\textbf{--}] \textbf{Endpoint \& Phương thức:} \texttt{DELETE \{\{baseUrl\}\}/api/Likes/6} (bản ghi thuộc về \texttt{user1}, người gọi là \texttt{user2})
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 403 Forbidden; thông báo \texttt{``You cannot delete this like''}.
+\end{itemize}
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+pm.test("Forbidden when deleting another user's like", function () {
+    pm.response.to.have.status(403);
+    const jsonData = pm.response.json();
+    pm.expect(jsonData).to.have.property("Success", false);
+    pm.expect(jsonData.Message).to.eql("You cannot delete this like");
+});
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{pm.response.to.have.status(403);}: Ngăn chặn hành vi xóa trái phép lượt thích thuộc tài khoản khác.
+\end{itemize}
+
+\noindent\textbf{d. Bảng tổng hợp Test Cases kiểm thử API chức năng B5 bằng Postman:}
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{longtable}{|C{1.40cm}|C{0.75cm}|C{1.05cm}|L{1.90cm}|L{2.85cm}|L{2.05cm}|L{2.25cm}|L{2.25cm}|C{0.70cm}|}
+\hline
+\rowcolor[RGB]{179, 205, 255}
+\textbf{TC\#} & \textbf{BR\#} & \textbf{TR\#} & \textbf{TestCase} & \textbf{TestSteps} & \textbf{Test Data} & \textbf{Expected} & \textbf{Result} & \textbf{P/F} \tabularnewline
+\hline
+\endfirsthead
+\hline
+\rowcolor[RGB]{179, 205, 255}
+\textbf{TC\#} & \textbf{BR\#} & \textbf{TR\#} & \textbf{TestCase} & \textbf{TestSteps} & \textbf{Test Data} & \textbf{Expected} & \textbf{Result} & \textbf{P/F} \tabularnewline
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Bảng Test Cases cốt lõi kiểm thử API chức năng Thích bài viết (B5) bằng Postman}
+\endlastfoot
+\textbf{PM\_\allowbreak LIKE\_01} & B5 & T82 & Lấy số lượt thích và danh sách Like của bài viết & 1. Gắn Bearer Token\newline 2. Gửi GET \texttt{/api/Likes/\allowbreak post/:postId/count} và \texttt{/post/:postId} & postId = 10\newline Header: Bearer\newline \texttt{\{\{bearer\allowbreak Token\}\}} & HTTP 200 OK; \texttt{Data.count >= 0} và danh sách \texttt{LikeResponse\allowbreak Dto}. & HTTP 200 OK; trả về đúng số đếm và danh sách lượt thích. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{PM\_\allowbreak LIKE\_02} & B5 & T83, T85, T86 & Thích bài viết hợp lệ khi đã đăng nhập & 1. Gắn Bearer Token của user1\newline 2. Gửi POST \texttt{/api/Likes} với JSON body & Body: \texttt{\{"PostId": 10\}}\newline User: user1 & HTTP 201 Created; tạo bản ghi mới, tăng \texttt{count} thêm 1, phát \texttt{PostLiked}. & HTTP 201 Created; trả về DTO lượt thích mới, \texttt{count} tăng 1. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{PM\_\allowbreak LIKE\_03} & B5 & T84, T85 & Bỏ thích bài viết chính chủ & 1. Gắn Bearer Token của user1\newline 2. Gửi DELETE \texttt{/api/Likes/\allowbreak post/:postId/\allowbreak user/:userId} & postId = 10\newline userId = id của user1 & HTTP 200 OK; xóa bản ghi Like, giảm \texttt{count} đi 1, phát \texttt{PostUnliked}. & HTTP 200 OK; thông báo ``Like deleted successfully''. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{PM\_\allowbreak LIKE\_04} & B5 & T83 & Chặn thích bài viết khi chưa đăng nhập & 1. Bỏ trống Header Authorization\newline 2. Gửi POST \texttt{/api/Likes} & Body: \texttt{\{"PostId": 10\}}\newline Token: (trống) & HTTP 401 Unauthorized; từ chối tạo lượt thích mới. & HTTP 401 Unauthorized. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{PM\_\allowbreak LIKE\_05} & B5 & T84 & Chặn xóa lượt thích của người dùng khác & 1. Gắn Bearer Token của user2\newline 2. Gửi DELETE \texttt{/api/Likes/:id} (bản ghi của user1) & id = 6 (thuộc user1)\newline Caller: user2 & HTTP 403 Forbidden; thông báo ``You cannot delete this like''. & HTTP 403 Forbidden; bản ghi của user1 được giữ nguyên. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\end{longtable}
+\endgroup
+
+% ----------------------------------------------------------
+% 4.5 Automated Web UI Testing with Selenium IDE (B1 - Login)
+% ----------------------------------------------------------
+\subsection{Kiểm thử giao diện Web tự động với Selenium IDE}
+
+\subsubsection{Chức năng B1 -- Đăng nhập người dùng (\texttt{Login Suite})}
+
+\noindent\textbf{a. Mô tả nghiệp vụ \& Yêu cầu hệ thống cần kiểm thử}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã BRD:} B1 (\texttt{T01}--\texttt{T10})
+    \item[\textbf{--}] \textbf{Đối tượng kiểm thử:} Giao diện \texttt{LoginPage.jsx} (\texttt{http://localhost:3000/login}) kết nối API xác thực.
+    \item[\textbf{--}] \textbf{Tóm tắt Requirement từ tài liệu hệ thống:}
+    \begin{itemize}[leftmargin=0.8cm, label=$\bullet$, noitemsep]
+        \item Tên đăng nhập (\texttt{\#username}) và Mật khẩu (\texttt{\#password}) bắt buộc nhập, không được để trống (\texttt{T01, T02}).
+        \item Tài khoản phải tồn tại và mật khẩu phải trùng khớp; nếu sai một trong hai mục thì hiển thị thông báo chung \texttt{``Invalid username or password''} (\texttt{T03, T04, T07}).
+        \item Tài khoản Quản trị viên (\texttt{Admin}) bị chặn tại cổng người dùng thường với thông báo \texttt{``Admin users must use admin login endpoint''} (\texttt{T05}).
+        \item Đăng nhập hợp lệ sẽ lưu JWT Token vào \texttt{localStorage}, cập nhật tức thời thanh điều hướng, chuyển sang \texttt{/home} và duy trì phiên làm việc (\texttt{T06, T09, T10}).
+    \end{itemize}
+\end{itemize}
+
+\noindent\textbf{b. Cấu hình dự án Selenium IDE \& Kỹ thuật xử lý kiểm tra tự động}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Công cụ \& Tệp kịch bản:} \textbf{Selenium IDE v4.1.0-beta.3}, tệp \texttt{InteractHub\_Auth.side} (\texttt{version: "3.0"}, \texttt{timeout: 30000ms}), thực thi bộ \texttt{Login Suite}.
+    \item[\textbf{--}] \textbf{Cô lập phiên đăng nhập:} Đầu mỗi ca kiểm thử đều gọi \texttt{executeScript} thực thi \texttt{localStorage.clear(); sessionStorage.clear();} và phát sự kiện \texttt{tokenUpdated} để đảm bảo trạng thái sạch.
+    \item[\textbf{--}] \textbf{Kiểm tra ràng buộc bỏ trống HTML5:} Vì thông báo \texttt{``Please fill out this field.''} là bong bóng gốc của trình duyệt (HTML5 Constraint Validation), kịch bản dùng \texttt{assertElement\allowbreak Present} trên \texttt{css=\#username:invalid} / \texttt{css=\#password:invalid} và đọc \texttt{validationMessage} qua \texttt{executeScript} để kiểm chứng đúng nội dung cảnh báo.
+\end{itemize}
+
+\noindent\textbf{c. Chi tiết các ca kiểm thử giao diện: \texttt{Login Suite} (6 test case)}
+
+\medskip
+\noindent\textbf{TC\_LOGIN\_01: Đăng nhập thành công và Đăng xuất}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T06, T09, T10}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Chuyển hướng sang \texttt{/home}, hiển thị nút \texttt{profile-btn} trên Header; sau khi bấm \texttt{logout-btn} quay về màn hình \texttt{Đăng Nhập}.
+\end{itemize}
+\begin{tcolorbox}[breakable, colback=gray!10, colframe=gray!60, boxrule=0.4pt, sharp corners, top=4pt, bottom=4pt, left=6pt, right=6pt]
+\ttfamily\footnotesize
+1. open | /login\\
+2. executeScript | localStorage.clear(); sessionStorage.clear(); window.dispatchEvent(new Event('tokenUpdated'));\\
+3. waitForElementVisible | id=username | 5000\\
+4. type | id=username | user1\\
+5. type | id=password | User@123456\\
+6. click | css=button.btn-login\\
+7. waitForElementVisible | css=button.logout-btn | 10000\\
+8. assertElementPresent | css=button.profile-btn\\
+9. click | css=button.logout-btn\\
+10. waitForElementVisible | css=button.btn-login | 5000\\
+11. assertText | css=.auth-title | Đăng Nhập
+\end{tcolorbox}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{waitForElementVisible | css=button.logout-btn | 10000}: Xác nhận điều hướng thành công vào trang chính và cập nhật giao diện sau khi lưu JWT Token.
+    \item[\textbf{--}] \texttt{assertElementPresent | css=button.profile-btn}: Kiểm tra thanh điều hướng đã hiện nút hồ sơ của người dùng đã đăng nhập.
+    \item[\textbf{--}] \texttt{assertText | css=.auth-title | Đăng Nhập}: Xác nhận thao tác đăng xuất đưa người dùng trở về đúng trang Đăng nhập.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_LOGIN\_02: Đăng nhập thất bại khi sai mật khẩu}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T04, T07}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Hiển thị thông báo lỗi chung \texttt{``Invalid username or password''} tại \texttt{.error-message}.
+\end{itemize}
+\begin{tcolorbox}[breakable, colback=gray!10, colframe=gray!60, boxrule=0.4pt, sharp corners, top=4pt, bottom=4pt, left=6pt, right=6pt]
+\ttfamily\footnotesize
+1. open | /login\\
+2. executeScript | localStorage.clear(); sessionStorage.clear(); window.dispatchEvent(new Event('tokenUpdated'));\\
+3. waitForElementVisible | id=username | 5000\\
+4. type | id=username | user1\\
+5. type | id=password | WrongPass@123\\
+6. click | css=button.btn-login\\
+7. waitForElementVisible | css=.error-message | 5000\\
+8. assertText | css=.error-message | Invalid username or password
+\end{tcolorbox}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{assertText | css=.error-message | Invalid username or password}: Kiểm tra hệ thống không tiết lộ trường bị sai (tài khoản hay mật khẩu) theo yêu cầu bảo mật \texttt{T07}.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_LOGIN\_03: Đăng nhập với tài khoản không tồn tại}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T03, T07}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Từ chối đăng nhập và hiển thị thông báo \texttt{``Invalid username or password''}.
+\end{itemize}
+\begin{tcolorbox}[breakable, colback=gray!10, colframe=gray!60, boxrule=0.4pt, sharp corners, top=4pt, bottom=4pt, left=6pt, right=6pt]
+\ttfamily\footnotesize
+1. open | /login\\
+2. executeScript | localStorage.clear(); sessionStorage.clear(); window.dispatchEvent(new Event('tokenUpdated'));\\
+3. waitForElementVisible | id=username | 5000\\
+4. type | id=username | khong\_ton\_tai\_999\\
+5. type | id=password | User@123456\\
+6. click | css=button.btn-login\\
+7. waitForElementVisible | css=.error-message | 5000\\
+8. assertText | css=.error-message | Invalid username or password
+\end{tcolorbox}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{assertText | css=.error-message | Invalid username or password}: Xác nhận hệ thống từ chối tài khoản chưa đăng ký và hiển thị đúng thông báo chung.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_LOGIN\_05: Chặn tài khoản Admin đăng nhập ở cổng User}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T05}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Chặn đăng nhập và hiển thị thông báo \texttt{``Admin users must use admin login endpoint''}.
+\end{itemize}
+\begin{tcolorbox}[breakable, colback=gray!10, colframe=gray!60, boxrule=0.4pt, sharp corners, top=4pt, bottom=4pt, left=6pt, right=6pt]
+\ttfamily\footnotesize
+1. open | /login\\
+2. executeScript | localStorage.clear(); sessionStorage.clear(); window.dispatchEvent(new Event('tokenUpdated'));\\
+3. waitForElementVisible | id=username | 5000\\
+4. type | id=username | admin\\
+5. type | id=password | Admin@123456\\
+6. click | css=button.btn-login\\
+7. waitForElementVisible | css=.error-message | 5000\\
+8. assertText | css=.error-message | Admin users must use admin login endpoint
+\end{tcolorbox}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{assertText | css=.error-message | Admin users must use admin login endpoint}: Đảm bảo tài khoản Quản trị viên bắt buộc phải dùng cổng đăng nhập riêng của Admin.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_LOGIN\_06: Lỗi bỏ trống trường Tên đăng nhập}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T01}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Ô \texttt{\#username} ở trạng thái \texttt{:invalid}, thuộc tính \texttt{validationMessage} là \texttt{``Please fill out this field.''} và không chuyển trang.
+\end{itemize}
+\begin{tcolorbox}[breakable, colback=gray!10, colframe=gray!60, boxrule=0.4pt, sharp corners, top=4pt, bottom=4pt, left=6pt, right=6pt]
+\ttfamily\footnotesize
+1. open | /login\\
+2. executeScript | localStorage.clear(); sessionStorage.clear(); window.dispatchEvent(new Event('tokenUpdated'));\\
+3. waitForElementVisible | id=username | 5000\\
+4. type | id=password | User@123456\\
+5. click | css=button.btn-login\\
+6. assertElementPresent | css=\#username:invalid\\
+7. executeScript | return document.querySelector('\#username').validationMessage; | validationMsg\\
+8. assert | validationMsg | Please fill out this field.\\
+9. assertText | css=.auth-title | Đăng Nhập
+\end{tcolorbox}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{assertElementPresent | css=\#username:invalid}: Xác nhận thuộc tính HTML5 \texttt{required} đã chặn biểu mẫu khi bỏ trống Tên đăng nhập.
+    \item[\textbf{--}] \texttt{assert | validationMsg | Please fill out this field.}: Đối chiếu đúng chuỗi cảnh báo gốc của trình duyệt.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_LOGIN\_07: Lỗi bỏ trống trường Mật khẩu}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T02}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Ô \texttt{\#password} ở trạng thái \texttt{:invalid}, \texttt{validationMessage} là \texttt{``Please fill out this field.''} và giữ nguyên trang Đăng nhập.
+\end{itemize}
+\begin{tcolorbox}[breakable, colback=gray!10, colframe=gray!60, boxrule=0.4pt, sharp corners, top=4pt, bottom=4pt, left=6pt, right=6pt]
+\ttfamily\footnotesize
+1. open | /login\\
+2. executeScript | localStorage.clear(); sessionStorage.clear(); window.dispatchEvent(new Event('tokenUpdated'));\\
+3. waitForElementVisible | id=username | 5000\\
+4. type | id=username | user1\\
+5. click | css=button.btn-login\\
+6. assertElementPresent | css=\#password:invalid\\
+7. executeScript | return document.querySelector('\#password').validationMessage; | validationMsg\\
+8. assert | validationMsg | Please fill out this field.\\
+9. assertText | css=.auth-title | Đăng Nhập
+\end{tcolorbox}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{assertElementPresent | css=\#password:invalid}: Xác nhận biểu mẫu không cho phép gửi khi bỏ trống Mật khẩu.
+\end{itemize}
+
+\noindent\textbf{d. Bảng tổng hợp Test Cases kiểm thử tự động chức năng B1 bằng Selenium IDE:}
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{longtable}{|C{1.55cm}|C{0.75cm}|C{1.05cm}|L{1.85cm}|L{2.70cm}|L{2.05cm}|L{2.30cm}|L{2.25cm}|C{0.70cm}|}
+\hline
+\rowcolor[RGB]{179, 205, 255}
+\textbf{TC\#} & \textbf{BR\#} & \textbf{TR\#} & \textbf{TestCase} & \textbf{TestSteps} & \textbf{Test Data} & \textbf{Expected} & \textbf{Result} & \textbf{P/F} \tabularnewline
+\hline
+\endfirsthead
+\hline
+\rowcolor[RGB]{179, 205, 255}
+\textbf{TC\#} & \textbf{BR\#} & \textbf{TR\#} & \textbf{TestCase} & \textbf{TestSteps} & \textbf{Test Data} & \textbf{Expected} & \textbf{Result} & \textbf{P/F} \tabularnewline
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Bảng Test Cases cốt lõi kiểm thử tự động chức năng Đăng nhập (B1) với Selenium IDE}
+\endlastfoot
+\textbf{TC\_\allowbreak LOGIN\allowbreak \_01} & B1 & T06, T09, T10 & Đăng nhập hợp lệ và Đăng xuất & 1. Mở \texttt{/login}, xóa phiên cũ\newline 2. Nhập username, password hợp lệ, bấm Đăng nhập\newline 3. Kiểm tra \texttt{profile-btn} rồi bấm \texttt{logout-btn} & user1\newline User@123456 & Điều hướng sang \texttt{/home}, cập nhật Header; sau khi đăng xuất quay về \texttt{Đăng Nhập}. & Chuyển sang \texttt{/home}, hiện \texttt{profile-btn} và đăng xuất thành công. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak LOGIN\allowbreak \_02} & B1 & T04, T07 & Đăng nhập thất bại khi sai mật khẩu & 1. Mở \texttt{/login}, xóa phiên cũ\newline 2. Nhập đúng tên, sai mật khẩu\newline 3. Bấm Đăng nhập & user1\newline WrongPass@123 & Hiện \texttt{.error-message} với nội dung chung ``Invalid username or password''. & Hiển thị đúng ``Invalid username or password''. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak LOGIN\allowbreak \_03} & B1 & T03, T07 & Đăng nhập với tài khoản không tồn tại & 1. Mở \texttt{/login}, xóa phiên cũ\newline 2. Nhập username chưa đăng ký\newline 3. Bấm Đăng nhập & \texttt{khong\_ton\_\allowbreak tai\_999}\newline User@123456 & Từ chối đăng nhập, hiện ``Invalid username or password''. & Hiển thị đúng ``Invalid username or password''. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak LOGIN\allowbreak \_05} & B1 & T05 & Chặn tài khoản Admin đăng nhập ở cổng User & 1. Mở \texttt{/login}, xóa phiên cũ\newline 2. Nhập tài khoản có vai trò Admin\newline 3. Bấm Đăng nhập & admin\newline Admin@123456 & Chặn đăng nhập, hiện ``Admin users must use admin login endpoint''. & Hiển thị đúng thông báo chặn cổng Admin. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak LOGIN\allowbreak \_06} & B1 & T01 & Bỏ trống trường Tên đăng nhập & 1. Mở \texttt{/login}\newline 2. Để trống username, nhập password\newline 3. Bấm Đăng nhập & username: (trống)\newline User@123456 & Trạng thái \texttt{\#username:\allowbreak invalid}; cảnh báo ``Please fill out this field.''. & Khớp \texttt{validation\allowbreak Message} và giữ nguyên trang Đăng nhập. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak LOGIN\allowbreak \_07} & B1 & T02 & Bỏ trống trường Mật khẩu & 1. Mở \texttt{/login}\newline 2. Nhập username, để trống password\newline 3. Bấm Đăng nhập & user1\newline password: (trống) & Trạng thái \texttt{\#password:\allowbreak invalid}; cảnh báo ``Please fill out this field.''. & Khớp \texttt{validation\allowbreak Message} và giữ nguyên trang Đăng nhập. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\end{longtable}
+\endgroup
+
+% ----------------------------------------------------------
+% 4.6 Unit Testing with xUnit.net (B16 - Notifications)
+% ----------------------------------------------------------
+\subsection{Kiểm thử mức đơn vị với xUnit.net (Unit Testing)}
+
+\subsubsection{Chức năng B16 -- Thông báo (\texttt{NotificationsController} \& \texttt{NotificationService})}
+
+\noindent\textbf{a. Cơ sở kiểm thử đơn vị \& Công cụ hỗ trợ}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{xUnit.net:} Framework kiểm thử đơn vị chuẩn cho .NET 9; sử dụng thuộc tính \texttt{[Fact]} và khởi tạo một thực thể lớp kiểm thử mới cho từng phương thức để đảm bảo tính cô lập tuyệt đối giữa các ca kiểm thử.
+    \item[\textbf{--}] \textbf{Moq \& EF Core InMemory Database:} Dùng \texttt{Moq} giả lập \texttt{INotificationService} và \texttt{IHubContext<NotificationHub>} khi kiểm thử cô lập tầng Controller (\texttt{Setup(...).\allowbreak ReturnsAsync(...)}, \texttt{Verify(..., Times.Once)}); dùng \texttt{TestDbContextFactory.Create()} tạo CSDL trong bộ nhớ tách biệt theo \texttt{Guid} cho tầng Service, kết hợp \texttt{ControllerTestHelper.\allowbreak SetUser} theo mô hình \textbf{AAA (Arrange -- Act -- Assert)}.
+\end{itemize}
+
+\noindent\textbf{b. Mô tả nghiệp vụ \& Yêu cầu hệ thống cần kiểm thử}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã BRD:} B16 (\texttt{T175}--\texttt{T183}). \textit{Lưu ý đối chiếu: trong tài liệu kiểm thử đơn vị riêng của nhóm, phân hệ Thông báo được đánh mã \texttt{B11} với các mã nội bộ \texttt{T\_NOTIF\_01}--\texttt{T\_NOTIF\_10}; tại báo cáo tổng hợp này được quy chiếu thống nhất về \textbf{B16}.}
+    \item[\textbf{--}] \textbf{Đối tượng kiểm thử:} \texttt{NotificationsController} và \texttt{NotificationService}.
+    \item[\textbf{--}] \textbf{Tóm tắt Requirement từ tài liệu hệ thống:}
+    \begin{itemize}[leftmargin=0.8cm, label=$\bullet$, noitemsep]
+        \item Khi phát sinh sự kiện tương tác, hệ thống tạo thông báo mới và lưu vào CSDL với trạng thái mặc định chưa đọc \texttt{IsRead = false} (\texttt{T175, T\_NOTIF\_01}).
+        \item Đếm chính xác số lượng thông báo chưa đọc để hiển thị trên huy hiệu chuông (Badge) và lấy danh sách thông báo của người dùng (\texttt{T175, T176, T\_NOTIF\_03, T\_NOTIF\_04}).
+        \item Bảo mật quyền riêng tư: người dùng chỉ được xem hoặc thao tác trên thông báo của chính mình; trả về \texttt{HTTP 403 Forbidden} nếu truy cập thông báo của tài khoản khác (\texttt{T\_NOTIF\_02}--\texttt{T\_NOTIF\_08}).
+        \item Hỗ trợ đánh dấu đã đọc từng thông báo (\texttt{IsRead = true}, trả về \texttt{HTTP 404} nếu không tồn tại) và đánh dấu đã đọc các thông báo trên Bảng tin (\texttt{Feed}) nhưng giữ nguyên trạng thái chưa đọc của thông báo tin nhắn (\texttt{Message}) (\texttt{T181, T\_NOTIF\_05, T\_NOTIF\_07}).
+    \end{itemize}
+\end{itemize}
+
+\noindent\textbf{c. Chi tiết Test case tầng Controller: \texttt{NotificationsControllerTests} (5 test case cốt lõi)}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_CTL\_03: Lấy danh sách thông báo của chính người dùng}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T176} (\texttt{T\_NOTIF\_03})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \newline \texttt{GetByUserId\_\allowbreak ShouldReturnUserNotifications\_\allowbreak WhenNotificationsExist}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 200; \texttt{Data} có 2 thông báo đều thuộc \texttt{u1}; Service gọi 1 lần.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task
+GetByUserId_ShouldReturnUserNotifications_WhenNotificationsExist()
+{
+    // Arrange
+    var userId = "u1";
+    var notifications = new List<Notification>
+    {
+        new Notification
+        {
+            Id = 1, UserId = userId, Content = "New like",
+            Type = NotificationType.Like, IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        },
+        new Notification
+        {
+            Id = 2, UserId = userId, Content = "New comment",
+            Type = NotificationType.Comment, IsRead = true,
+            CreatedAt = DateTime.UtcNow
+        }
+    };
+    var serviceMock = new Mock<INotificationService>();
+    serviceMock.Setup(s => s.GetByUserIdAsync(userId)).ReturnsAsync(notifications);
+    var controller = new NotificationsController(serviceMock.Object);
+    ControllerTestHelper.SetUser(controller, userId);
+
+    // Act
+    var result = await controller.GetByUserId(userId);
+
+    // Assert
+    var objectResult = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(200, objectResult.StatusCode);
+    var response = Assert.IsType<ApiResponse<List<NotificationResponseDto>>>(
+        objectResult.Value);
+    Assert.NotNull(response.Data);
+    Assert.Equal(2, response.Data.Count);
+    Assert.All(response.Data, item => Assert.Equal(userId, item.UserId));
+    serviceMock.Verify(s => s.GetByUserIdAsync(userId), Times.Once);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.Equal(200, objectResult.StatusCode);}: Xác nhận truy vấn thành công (HTTP 200 OK).
+    \item[\textbf{--}] \texttt{Assert.Equal(2, response.Data.Count);} \& \texttt{Assert.All(...);}: Kiểm tra trả về đủ 2 thông báo và đều thuộc \texttt{u1}.
+    \item[\textbf{--}] \texttt{serviceMock.Verify(..., Times.Once);}: Xác nhận Controller gọi tầng Service đúng 1 lần.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_CTL\_04: Xem danh sách thông báo của người dùng khác}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T176} (\texttt{T\_NOTIF\_03})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \newline \texttt{GetByUserId\_\allowbreak ShouldReturnForbidden\_\allowbreak WhenUserRequestsAnotherUsersNotifications}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 403 Forbidden.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task
+GetByUserId_ShouldReturnForbidden_WhenUserRequestsAnotherUsersNotifications()
+{
+    // Arrange
+    var serviceMock = new Mock<INotificationService>();
+    var controller = new NotificationsController(serviceMock.Object);
+    ControllerTestHelper.SetUser(controller, "u1");
+
+    // Act
+    var result = await controller.GetByUserId("u2");
+
+    // Assert
+    var objectResult = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(403, objectResult.StatusCode);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.Equal(403, objectResult.StatusCode);}: Bắt buộc trả về 403 Forbidden để ngăn chặn xem thông báo của người khác.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_CTL\_08: Đếm số lượng thông báo chưa đọc cho Badge}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T175} (\texttt{T\_NOTIF\_04})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \texttt{GetUnreadCount\_ShouldReturnUnreadCount\_WhenCalled}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 200; \texttt{Data.UnreadCount = 5}; Service gọi 1 lần.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task GetUnreadCount_ShouldReturnUnreadCount_WhenCalled()
+{
+    // Arrange
+    var userId = "u1";
+    var count = 5;
+    var serviceMock = new Mock<INotificationService>();
+    serviceMock.Setup(s => s.GetUnreadCountAsync(userId)).ReturnsAsync(count);
+    var controller = new NotificationsController(serviceMock.Object);
+    ControllerTestHelper.SetUser(controller, userId);
+
+    // Act
+    var result = await controller.GetUnreadCount(userId);
+
+    // Assert
+    var objectResult = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(200, objectResult.StatusCode);
+    Assert.NotNull(objectResult.Value);
+    var payload = JsonSerializer.SerializeToElement(objectResult.Value);
+    Assert.Equal(5, payload.GetProperty("Data").GetProperty("UnreadCount").GetInt32());
+    serviceMock.Verify(s => s.GetUnreadCountAsync(userId), Times.Once);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{JsonSerializer.SerializeToElement(...)}: Đọc trường \texttt{Data.UnreadCount} và xác nhận giá trị bằng 5.
+    \item[\textbf{--}] \texttt{serviceMock.Verify(..., Times.Once);}: Xác nhận Controller gọi đúng \texttt{GetUnreadCountAsync} 1 lần.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_CTL\_10: Chủ sở hữu đánh dấu một thông báo đã đọc}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T181} (\texttt{T\_NOTIF\_05})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \texttt{MarkAsRead\_ShouldReturnOk\_WhenNotificationOwner}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 200 OK; gọi \texttt{MarkAsReadAsync(50)} đúng 1 lần.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task MarkAsRead_ShouldReturnOk_WhenNotificationOwner()
+{
+    // Arrange
+    var notification = new Notification
+    {
+        Id = 50, UserId = "u1", Content = "test",
+        Type = NotificationType.Like, IsRead = false,
+        CreatedAt = DateTime.UtcNow
+    };
+    var serviceMock = new Mock<INotificationService>();
+    serviceMock.Setup(s => s.GetByIdAsync(50)).ReturnsAsync(notification);
+    serviceMock.Setup(s => s.MarkAsReadAsync(50)).ReturnsAsync(true);
+    var controller = new NotificationsController(serviceMock.Object);
+    ControllerTestHelper.SetUser(controller, "u1");
+
+    // Act
+    var result = await controller.MarkAsRead(50);
+
+    // Assert
+    var objectResult = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(200, objectResult.StatusCode);
+    serviceMock.Verify(s => s.MarkAsReadAsync(50), Times.Once);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.Equal(200, objectResult.StatusCode);}: Trả về 200 OK xác nhận đánh dấu đọc thành công.
+    \item[\textbf{--}] \texttt{Verify(..., Times.Once);}: Đảm bảo cập nhật trạng thái thông báo \texttt{Id = 50} đúng 1 lần.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_CTL\_11: Đánh dấu đã đọc khi thông báo không tồn tại}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T183} (\texttt{T\_NOTIF\_05})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \texttt{MarkAsRead\_ShouldReturnNotFound\_WhenNotificationMissing}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} HTTP 404 Not Found.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task MarkAsRead_ShouldReturnNotFound_WhenNotificationMissing()
+{
+    // Arrange
+    var serviceMock = new Mock<INotificationService>();
+    serviceMock.Setup(s => s.GetByIdAsync(50)).ReturnsAsync((Notification?)null);
+    var controller = new NotificationsController(serviceMock.Object);
+    ControllerTestHelper.SetUser(controller, "u1");
+
+    // Act
+    var result = await controller.MarkAsRead(50);
+
+    // Assert
+    var objectResult = Assert.IsType<ObjectResult>(result);
+    Assert.Equal(404, objectResult.StatusCode);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.Equal(404, objectResult.StatusCode);}: Trả về 404 Not Found khi thông báo không tồn tại trong hệ thống.
+\end{itemize}
+
+\noindent\textbf{d. Chi tiết Test case tầng Service: \texttt{NotificationServiceTests} (4 test case cốt lõi)}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_SVC\_01: Tạo và lưu thông báo mới với \texttt{IsRead = false}}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T175} (\texttt{T\_NOTIF\_01})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \newline \texttt{CreateNotificationAsync\_\allowbreak ShouldPersistNotification\_\allowbreak WithCorrectData}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Thông báo được lưu vào InMemory DB với \texttt{UserId = "user-1"}, \texttt{Content = "Hello"}, \texttt{Type = System}, \texttt{IsRead = false}.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task CreateNotificationAsync_ShouldPersistNotification_WithCorrectData()
+{
+    // Arrange
+    using var context = TestDbContextFactory.Create();
+    var hubContextMock = new Mock<IHubContext<NotificationHub>>();
+    var service = new NotificationService(context, hubContextMock.Object);
+
+    // Act
+    var notification = await service.CreateNotificationAsync(
+        "user-1", "Hello", NotificationType.System, "rel-1", 22);
+
+    // Assert
+    Assert.NotNull(notification);
+    Assert.Equal("user-1", notification.UserId);
+    Assert.Equal("Hello", notification.Content);
+    Assert.False(notification.IsRead);
+    var saved = await context.Notifications
+        .AsNoTracking()
+        .SingleAsync(n => n.Id == notification.Id);
+    Assert.Equal("user-1", saved.UserId);
+    Assert.Equal(NotificationType.System, saved.Type);
+    Assert.False(saved.IsRead);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.False(notification.IsRead);} \& \texttt{AsNoTracking().SingleAsync(...)}: Truy vấn lại bản ghi thực tế từ DbContext để chứng minh thông báo mới lưu đúng dữ liệu và mặc định chưa đọc.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_SVC\_03: Đếm số thông báo chưa đọc của một người dùng trong CSDL}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T175} (\texttt{T\_NOTIF\_04})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \texttt{GetUnreadCountAsync\_ShouldReturnCorrectCount}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Trả về chính xác số lượng bằng 2 cho \texttt{user-1}.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task GetUnreadCountAsync_ShouldReturnCorrectCount()
+{
+    // Arrange
+    using var context = TestDbContextFactory.Create();
+    var hubContextMock = new Mock<IHubContext<NotificationHub>>();
+    var service = new NotificationService(context, hubContextMock.Object);
+    await service.CreateNotificationAsync("user-1", "n1", NotificationType.System);
+    await service.CreateNotificationAsync("user-1", "n2", NotificationType.System);
+    await service.CreateNotificationAsync("user-2", "n3", NotificationType.System);
+
+    // Act
+    var count = await service.GetUnreadCountAsync("user-1");
+
+    // Assert
+    Assert.Equal(2, count);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.Equal(2, count);}: Xác nhận hàm đếm đúng 2 thông báo chưa đọc của \texttt{user-1}, không đếm nhầm sang \texttt{user-2}.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_SVC\_04: Đánh dấu đã đọc một thông báo tồn tại trong CSDL}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T181} (\texttt{T\_NOTIF\_05})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \newline \texttt{MarkAsReadAsync\_\allowbreak ShouldSetIsReadToTrue\_\allowbreak WhenNotificationExists}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Hàm trả về \texttt{true}; cờ \texttt{IsRead} trong DbContext chuyển thành \texttt{true}.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task MarkAsReadAsync_ShouldSetIsReadToTrue_WhenNotificationExists()
+{
+    // Arrange
+    using var context = TestDbContextFactory.Create();
+    var service = new NotificationService(
+        context, new Mock<IHubContext<NotificationHub>>().Object);
+    var notif = await service.CreateNotificationAsync("u1", "msg", NotificationType.System);
+
+    // Act
+    var result = await service.MarkAsReadAsync(notif.Id);
+
+    // Assert
+    Assert.True(result);
+    Assert.True((await context.Notifications.FindAsync(notif.Id))?.IsRead);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.True(result);} \& \texttt{FindAsync(...)?.IsRead}: Xác nhận thao tác trả về \texttt{true} và trạng thái đã đọc được lưu xuống CSDL.
+\end{itemize}
+
+\medskip
+\noindent\textbf{TC\_NOTIF\_SVC\_06: Đánh dấu đã đọc thông báo Feed, giữ nguyên Message chưa đọc}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \textbf{Mã TRD:} \texttt{T181} (\texttt{T\_NOTIF\_07})
+    \item[\textbf{--}] \textbf{Phương thức kiểm thử:} \newline \texttt{MarkFeedNotificationsAsReadAsync\_\allowbreak ShouldMarkFeedNotificationsAsRead\_\allowbreak ExceptMessage}
+    \item[\textbf{--}] \textbf{Kết quả mong đợi:} Trả về \texttt{true}; thông báo \texttt{Like} có \texttt{IsRead = true}, thông báo \texttt{Message} giữ nguyên \texttt{IsRead = false}.
+\end{itemize}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\footnotesize]
+[Fact]
+public async Task
+MarkFeedNotificationsAsReadAsync_ShouldMarkFeedNotificationsAsRead_ExceptMessage()
+{
+    // Arrange
+    using var context = TestDbContextFactory.Create();
+    var service = new NotificationService(
+        context, new Mock<IHubContext<NotificationHub>>().Object);
+    var feedNotif = await service.CreateNotificationAsync(
+        "u1", "like", NotificationType.Like);
+    var msgNotif = await service.CreateNotificationAsync(
+        "u1", "msg", NotificationType.Message);
+
+    // Act
+    var result = await service.MarkFeedNotificationsAsReadAsync("u1");
+
+    // Assert
+    Assert.True(result);
+    Assert.True((await context.Notifications.FindAsync(feedNotif.Id))?.IsRead);
+    Assert.False((await context.Notifications.FindAsync(msgNotif.Id))?.IsRead);
+}
+\end{lstlisting}
+\noindent\textbf{Giải thích các lệnh kiểm tra:}
+\begin{itemize}[leftmargin=1.2cm, noitemsep]
+    \item[\textbf{--}] \texttt{Assert.True(feedNotif.IsRead);} \& \texttt{Assert.False(msgNotif.IsRead);}: Bảo đảm thông báo bảng tin chuyển sang đã đọc nhưng thông báo tin nhắn riêng không bị ảnh hưởng.
+\end{itemize}
+
+\noindent\textbf{e. Bảng tổng hợp 9 Test Cases \& Minh chứng thực thi xUnit.net:}
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{longtable}{|C{1.55cm}|C{0.75cm}|C{1.15cm}|L{1.85cm}|L{3.00cm}|L{1.90cm}|L{2.25cm}|L{2.05cm}|C{0.70cm}|}
+\hline
+\rowcolor[RGB]{179, 205, 255}
+\textbf{TC\#} & \textbf{BR\#} & \textbf{TR\#} & \textbf{TestCase} & \textbf{Phương thức / Các bước} & \textbf{Test Data} & \textbf{Expected} & \textbf{Result} & \textbf{P/F} \tabularnewline
+\hline
+\endfirsthead
+\hline
+\rowcolor[RGB]{179, 205, 255}
+\textbf{TC\#} & \textbf{BR\#} & \textbf{TR\#} & \textbf{TestCase} & \textbf{Phương thức / Các bước} & \textbf{Test Data} & \textbf{Expected} & \textbf{Result} & \textbf{P/F} \tabularnewline
+\hline
+\endhead
+\hline
+\endfoot
+\hline
+\caption{Bảng 9 Test Cases đơn vị cốt lõi chức năng Thông báo (B16) thực thi bằng xUnit.net}
+\endlastfoot
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak CTL\_03} & B16 & T176\newline {\tiny(T\_NOTIF\newline \_03)} & Lấy danh sách thông báo của chính người dùng & \texttt{GetByUserId\_\allowbreak ShouldReturn\allowbreak UserNotifications\_\allowbreak WhenNotifications\allowbreak Exist} & Claim: u1\newline Tham số: u1 (2 bản ghi) & HTTP 200; \texttt{Data.Count = 2}, thuộc u1; gọi Service 1 lần. & HTTP 200; trả về đúng 2 thông báo của u1. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak CTL\_04} & B16 & T176\newline {\tiny(T\_NOTIF\newline \_03)} & Chặn xem danh sách thông báo của người khác & \texttt{GetByUserId\_\allowbreak ShouldReturn\allowbreak Forbidden\_\allowbreak WhenUserRequests\allowbreak AnotherUsers\allowbreak Notifications} & Claim: u1\newline Tham số: u2 & HTTP 403 Forbidden; không truy vấn dữ liệu của u2. & HTTP 403 Forbidden. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak CTL\_08} & B16 & T175\newline {\tiny(T\_NOTIF\newline \_04)} & Đếm số lượng thông báo chưa đọc cho Badge & \texttt{GetUnreadCount\_\allowbreak ShouldReturn\allowbreak UnreadCount\_\allowbreak WhenCalled} & Claim: u1\newline Mock count = 5 & HTTP 200; \texttt{Data.Unread\allowbreak Count = 5}; gọi Service 1 lần. & HTTP 200; \texttt{Unread\allowbreak Count = 5}. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak CTL\_10} & B16 & T181\newline {\tiny(T\_NOTIF\newline \_05)} & Chủ sở hữu đánh dấu một thông báo đã đọc & \texttt{MarkAsRead\_\allowbreak ShouldReturnOk\_\allowbreak WhenNotification\allowbreak Owner} & Claim: u1\newline notifId = 50 (của u1) & HTTP 200 OK; gọi \texttt{MarkAsRead\allowbreak Async(50)} đúng 1 lần. & HTTP 200 OK. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak CTL\_11} & B16 & T183\newline {\tiny(T\_NOTIF\newline \_05)} & Đánh dấu đã đọc khi thông báo không tồn tại & \texttt{MarkAsRead\_\allowbreak ShouldReturn\allowbreak NotFound\_\allowbreak WhenNotification\allowbreak Missing} & Claim: u1\newline notifId = 50 (null) & HTTP 404 Not Found. & HTTP 404 Not Found. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak SVC\_01} & B16 & T175\newline {\tiny(T\_NOTIF\newline \_01)} & Tạo và lưu thông báo mới với \texttt{IsRead = false} & \texttt{CreateNotification\allowbreak Async\_ShouldPersist\allowbreak Notification\_\allowbreak WithCorrectData} & user-1, ``Hello'', Type.System & Lưu vào InMemory DB; \texttt{UserId = user-1}, \texttt{IsRead = false}. & Đã lưu đúng dữ liệu; \texttt{IsRead = false}. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak SVC\_03} & B16 & T175\newline {\tiny(T\_NOTIF\newline \_04)} & Đếm số thông báo chưa đọc trong CSDL & \texttt{GetUnreadCount\allowbreak Async\_ShouldReturn\allowbreak CorrectCount} & user-1: 2 thông báo; user-2: 1 thông báo & Trả về chính xác số lượng bằng 2 cho \texttt{user-1}. & Kết quả trả về = 2. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak SVC\_04} & B16 & T181\newline {\tiny(T\_NOTIF\newline \_05)} & Cập nhật cờ \texttt{IsRead = true} trong CSDL & \texttt{MarkAsReadAsync\_\allowbreak ShouldSetIsRead\allowbreak ToTrue\_When\allowbreak NotificationExists} & Tạo 1 thông báo chưa đọc cho u1 & Hàm trả về \texttt{true}; cờ \texttt{IsRead} trong DB chuyển thành \texttt{true}. & Trả về \texttt{true}; \texttt{IsRead = true}. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\textbf{TC\_\allowbreak NOTIF\_\allowbreak SVC\_06} & B16 & T181\newline {\tiny(T\_NOTIF\newline \_07)} & Đánh dấu đã đọc Feed, giữ nguyên Message chưa đọc & \texttt{MarkFeed\allowbreak Notifications\allowbreak AsReadAsync\_\allowbreak ShouldMarkFeed\allowbreak Notifications\allowbreak AsRead\_Except\allowbreak Message} & 1 thông báo \texttt{Like} + 1 thông báo \texttt{Message} & Trả về \texttt{true}; \texttt{Like} có \texttt{IsRead = true}, \texttt{Message} giữ \texttt{false}. & \texttt{Like} đã đọc; \texttt{Message} vẫn chưa đọc. & \textcolor{blue}{\textbf{Pass}} \\ \hline
+\end{longtable}
+\endgroup
+
+\noindent\textit{Ghi chú thực thi toàn bộ suite:} Bên cạnh 9 ca kiểm thử trọng tâm bám sát Requirement ở bảng trên, trong bộ dự án kiểm thử đơn vị \texttt{InteractHub.Tests} (\texttt{main-test-results.trx}), toàn bộ \textbf{29/29 test cases} của phân hệ Thông báo (gồm 22 ca tại \texttt{NotificationsControllerTests} và 7 ca tại \texttt{NotificationServiceTests}) đều thực thi thành công (\textbf{100\% Pass}, 0 Fail, 0 Skipped).
+
+\pagebreak
+\noindent\textbf{Minh chứng thực thi trên Test Explorer:}
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.76\textwidth]{test_explorer_notifications_passed.png}
+    \caption{Minh chứng kết quả thực thi Pass bộ kiểm thử đơn vị \texttt{NotificationsControllerTests} với xUnit.net}
+\end{figure}
+
 
 \pagebreak
 % ==========================================================
@@ -5041,6 +5812,26 @@ Kiểm thử hộp trắng bổ sung (\texttt{237}--\texttt{248}) & 12 & 12 & 0 
 \textit{Trích chi tiết tại Chương 4 (Hộp trắng)} & \textit{36} & \textit{36} & \textit{0} & \textit{0} & \textit{100,00\%} & \textit{3 kỹ thuật hộp trắng (6 hàm)} \\ \hline
 \end{tabularx}
 \caption{Bảng tổng hợp kết quả thực thi kiểm thử theo cấp độ và phạm vi báo cáo}
+\end{table}
+
+Bên cạnh 248 ca kiểm thử thuộc ma trận RTM chính ở trên, kết quả thực thi nhóm ca kiểm thử tự động cốt lõi với công cụ tại Mục 4.4--4.6 được tổng hợp riêng như sau:
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{|L{4.0cm}|C{1.2cm}|C{1.05cm}|C{0.95cm}|C{1.35cm}|C{1.65cm}|X|}
+\hline
+\rowcolor[RGB]{179, 205, 255}
+\textbf{Công cụ \& Chức năng} & \textbf{Tổng TC} & \textbf{Pass} & \textbf{Fail} & \textbf{Blocked} & \textbf{Tỷ lệ Pass} & \textbf{Ghi chú phạm vi} \tabularnewline
+\hline
+Postman -- Thích bài viết (\texttt{B5}) & 5 & 5 & 0 & 0 & 100,00\% & Kiểm thử API \texttt{Likes\allowbreak Controller} (\texttt{T82}--\texttt{T86}) \\ \hline
+Selenium IDE -- Đăng nhập (\texttt{B1}) & 6 & 6 & 0 & 0 & 100,00\% & Ca cốt lõi từ \texttt{Login Suite} (\texttt{T01}--\texttt{T10}) \\ \hline
+xUnit.net -- Thông báo (\texttt{B16}) & 9 & 9 & 0 & 0 & 100,00\% & 5 Controller + 4 Service (toàn suite: 29/29 Pass) \\ \hline
+\rowcolor{gray!15}
+\textbf{Tổng cộng (Mục 4.4--4.6)} & \textbf{20} & \textbf{20} & \textbf{0} & \textbf{0} & \textbf{100,00\%} & \textbf{Bám sát Requirement hệ thống} \\ \hline
+\end{tabularx}
+\caption{Bảng tổng hợp kết quả kiểm thử tự động cốt lõi bằng công cụ (Postman, Selenium IDE, xUnit.net)}
 \end{table}
 
 Bảng dưới đây thống kê chi tiết kết quả thực thi cho từng nhóm chức năng nghiệp vụ \texttt{B1}--\texttt{B16} (tổng hợp cả 236 ca kiểm thử hệ thống và 12 ca hộp trắng bổ sung):
